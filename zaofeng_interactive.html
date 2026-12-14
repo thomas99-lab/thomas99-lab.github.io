@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>西安事變前後中共中央委員：互動年齡與出生地分析</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5/dist/echarts.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts/map/js/china.js"></script>
+<style>
+  body { font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; margin: 20px; background: #f9f9f9; }
+  h2 { color: #333; }
+  .container { max-width: 1400px; margin: 0 auto; }
+  .box { background: #fff; padding: 18px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); margin-bottom: 24px; }
+  .upload-box { border: 2px dashed #aaa; text-align: center; }
+  input[type="file"] { margin-top: 10px; font-size: 16px; }
+  #msg { margin-top: 10px; font-weight: bold; }
+  .charts-row { display: flex; gap: 20px; flex-wrap: wrap; margin-bottom: 24px; }
+  .chart-card { flex: 1; min-width: 500px; background: #fff; padding: 16px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  .chart-card h3 { margin-top: 0; font-size: 17px; border-bottom: 1px solid #eee; padding-bottom: 8px; }
+  #china-map { width: 100%; height: 560px; }
+  .selector-box { background: #f0f7ff; border: 1px solid #c9d8f0; }
+  .preset-buttons { margin-bottom: 12px; }
+  .preset-buttons button { margin-right: 8px; padding: 6px 12px; font-size: 14px; cursor: pointer; }
+  .checkbox-list { max-height: 260px; overflow-y: auto; border: 1px solid #ddd; padding: 10px; background: #fff; border-radius: 4px; column-count: 3; column-gap: 16px; }
+  .checkbox-item { break-inside: avoid; margin-bottom: 6px; font-size: 14px; cursor: pointer; }
+  .checkbox-item input { margin-right: 6px; }
+  .hint { font-size: 13px; color: #666; margin-top: 8px; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; margin-top: 10px; }
+  th, td { border: 1px solid #ddd; padding: 5px; text-align: center; }
+  th { background: #f0f0f0; }
+  .note { font-size: 13px; color: #666; line-height: 1.6; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h2>西安事變前後中共中央政治機關委員：年齡盒狀圖與出生地熱力圖</h2>
+
+  <!-- 1. 資料上傳 -->
+  <div class="box upload-box">
+    <h3>1. 上傳資料檔案</h3>
+    <p>請選擇 <code>Shih_biographical_data21_6.tab</code>（或相同格式的 tab 分隔檔案）：</p>
+    <input type="file" id="fileInput" accept=".tab,.csv,.txt">
+    <div id="msg"></div>
+  </div>
+
+  <!-- 2. 屆次選擇器（多選） -->
+  <div class="box selector-box" id="selector-box" style="display:none;">
+    <h3>2. 選擇要顯示的中央委員會屆次</h3>
+    <div class="preset-buttons">
+      <button onclick="applyPreset('pre')">改革開放前（1978年以前）</button>
+      <button onclick="applyPreset('post')">改革開放後（1978年以後）</button>
+      <button onclick="applyPreset('all')">全部選擇</button>
+      <button onclick="applyPreset('none')">全部取消</button>
+    </div>
+    <div class="checkbox-list" id="era-checkboxes"></div>
+  </div>
+
+  <!-- 3. 圖表區 -->
+  <div class="charts-row" id="charts-row" style="display:none;">
+    <div class="chart-card">
+      <h3>各屆委員年齡盒狀圖</h3>
+      <div id="boxplot" style="width:100%;height:540px;"></div>
+    </div>
+    <div class="chart-card">
+      <h3>各屆委員出生地熱力圖（列＝屆次，行＝省份）</h3>
+      <div id="heatmap" style="width:100%;height:540px;"></div>
+      <p class="hint">👉 點選熱力圖中的任一列（某個屆次年份），下方將出現該屆次的中國出生地地圖。</p>
+    </div>
+  </div>
+
+  <!-- 4. 中國地圖（點擊熱力圖後顯示） -->
+  <div class="box" id="map-section" style="display:none;">
+    <h3 id="map-title">中國出生地地圖</h3>
+    <div id="china-map"></div>
+  </div>
+
+  <!-- 5. 統計表格 -->
+  <div class="box">
+    <h3>各屆統計摘要</h3>
+    <div id="summary"></div>
+  </div>
+
+  <div class="note">
+    <p><b>說明與限制：</b></p>
+    <ul>
+      <li>西安事變發生於 1936年12月；「改革開放」以 1978年12月十一屆三中全會為分界。</li>
+      <li>「改革開放前」= 第1屆～第11屆（1922～1977年）；「改革開放後」= 第12屆～第19屆（1982～2017年）。</li>
+      <li>各屆年份並非來自資料集欄位，而是參考中共中央委員會歷史召開年份（黨史文獻常識）。</li>
+      <li>年齡 = 屆次年份 − 出生年份(byear)；已排除年齡＜10歲或＞80歲的異常值，以及 byear 缺失者。</li>
+      <li>資料集中的 cc1～cc19 欄位實際值為職位代碼，本程式採「該欄位非空即視為該屆中央委員會成員」的假設。</li>
+      <li>出生地使用 bpro 欄位（省級代碼），代碼對照來自「完整代碼對照表.pdf」。</li>
+      <li>全部計算與繪圖皆在您的瀏覽器端完成，上傳的檔案不會傳送到任何伺服器。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(function(){
+  const FILE_INPUT = document.getElementById('fileInput');
+  const MSG = document.getElementById('msg');
+  const SELECTOR_BOX = document.getElementById('selector-box');
+  const CHARTS_ROW = document.getElementById('charts-row');
+  const CHECKBOX_LIST = document.getElementById('era-checkboxes');
+  const MAP_SECTION = document.getElementById('map-section');
+
+  // 各屆年份（參考中共黨史，不在資料集欄位中）
+  const ERA_YEAR = {
+    'cc1': 1922,  'cc2': 1922,  'cc3': 1923,  'cc4': 1925,  'cc5': 1927,  'cc6': 1928,
+    'cc7': 1945,  'cc8': 1956,  'cc9': 1969,  'cc10': 1973, 'cc11': 1977,
+    'cc12': 1982, 'cc13': 1987, 'cc14': 1992, 'cc15': 1997, 'cc16': 2002,
+    'cc17': 2007, 'cc18': 2012, 'cc19': 2017
+  };
+  const ERA_NAME = {
+    'cc1':'第1屆','cc2':'第2屆','cc3':'第3屆','cc4':'第4屆','cc5':'第5屆','cc6':'第6屆',
+    'cc7':'第7屆','cc8':'第8屆','cc9':'第9屆','cc10':'第10屆','cc11':'第11屆',
+    'cc12':'第12屆','cc13':'第13屆','cc14':'第14屆','cc15':'第15屆','cc16':'第16屆',
+    'cc17':'第17屆','cc18':'第18屆','cc19':'第19屆'
+  };
+
+  const CC_COLS = Object.keys(ERA_YEAR).sort((a,b)=>
+    parseInt(a.replace('cc','')) - parseInt(b.replace('cc',''))
+  );
+
+  // 繁體省名 -> 簡體（供 ECharts china.js 匹配）
+  const PRO_SIMPLE = {
+    '北京':'北京','天津':'天津','河北':'河北','山西':'山西','內蒙古':'内蒙古',
+    '遼寧':'辽宁','吉林':'吉林','黑龍江':'黑龙江','上海':'上海','江蘇':'江苏',
+    '浙江':'浙江','安徽':'安徽','福建':'福建','江西':'江西','山東':'山东',
+    '河南':'河南','湖北':'湖北','湖南':'湖南','廣東':'广东','廣西':'广西',
+    '海南':'海南','重慶':'重庆','四川':'四川','貴州':'贵州','雲南':'云南',
+    '西藏':'西藏','陝西':'陕西','甘肅':'甘肃','青海':'青海','寧夏':'宁夏',
+    '新疆':'新疆','台灣':'台湾','香港/澳門':'香港'
+  };
+
+  const BPRO_MAP = {
+    '1':'北京','2':'天津','3':'河北','4':'山西','5':'內蒙古',
+    '6':'遼寧','7':'吉林','8':'黑龍江','9':'上海','10':'江蘇',
+    '11':'浙江','12':'安徽','13':'福建','14':'江西','15':'山東',
+    '16':'河南','17':'湖北','18':'湖南','19':'廣東','20':'廣西',
+    '21':'海南','22':'重慶','23':'四川','24':'貴州','25':'雲南',
+    '26':'西藏','27':'陝西','28':'甘肅','29':'青海','30':'寧夏',
+    '31':'新疆','32':'台灣','33':'香港/澳門'
+  };
+  const ALL_PROVINCES = Object.values(BPRO_MAP);
+
+  let parsed = null;   // 解析後的完整資料 {cc1:{name,year,ages[],bproCounts{}}, ...}
+  let selected = [];   // 目前被勾選的 cc 欄位清單
+
+  // ---------- 輔助函數 ----------
+  function percentile(arr, p){
+    if(arr.length===0) return null;
+    const s = arr.slice().sort((a,b)=>a-b);
+    const n = s.length;
+    const k = p*(n-1);
+    const f = Math.floor(k);
+    const c = Math.min(f+1, n-1);
+    const d = k - f;
+    return s[f] + d*(s[c]-s[f]);
+  }
+
+  function isPreReform(col){
+    return ERA_YEAR[col] < 1978;
+  }
+
+  // ---------- 解析資料 ----------
+  FILE_INPUT.addEventListener('change', function(e){
+    const file = e.target.files[0];
+    if(!file) return;
+    MSG.textContent = '讀取中，請稍候…';
+    MSG.style.color = '#333';
+
+    const reader = new FileReader();
+    reader.onload = function(ev){
+      try {
+        parsed = parseTab(ev.target.result);
+        buildSelectorUI(parsed);
+        SELECTOR_BOX.style.display = 'block';
+        CHARTS_ROW.style.display = 'flex';
+        MAP_SECTION.style.display = 'none';
+        // 預設全部選中
+        applyPreset('all');
+        MSG.textContent = '✅ 資料讀取完成（' + parsed._meta.totalRows + ' 筆紀錄，有效 byear ' + parsed._meta.validByear + ' 筆）。';
+        MSG.style.color = '#28a745';
+      } catch(err){
+        MSG.textContent = '❌ 錯誤：' + err.message;
+        MSG.style.color = '#d00';
+        console.error(err);
+      }
+    };
+    reader.readAsText(file, 'UTF-8');
+  });
+
+  function parseTab(text){
+    const lines = text.split(/\r?\n/).filter(l => l.trim().length>0);
+    if(lines.length<2) throw new Error('檔案內容過少。');
+
+    const header = lines[0].split('\t').map(h=>h.trim());
+    const rows = lines.slice(1).map(l=>l.split('\t'));
+    const IDX = {};
+    header.forEach((h,i)=> IDX[h]=i);
+
+    const need = ['byear','bpro'].concat(CC_COLS);
+    const missing = need.filter(k=>!(k in IDX));
+    if(missing.length>0) throw new Error('缺少欄位：'+missing.join(', '));
+
+    const BYEAR_I = IDX['byear'];
+    const BPRO_I  = IDX['bpro'];
+    const CC_IDX  = CC_COLS.map(c=>IDX[c]);
+
+    const result = {};
+    result._meta = { totalRows: rows.length, validByear: 0, totalByearMissing: 0 };
+
+    CC_COLS.forEach(c=>{
+      result[c] = { name: ERA_NAME[c], year: ERA_YEAR[c], ages:[], bproCounts:{} };
+    });
+
+    rows.forEach(r=>{
+      const byearV = r[BYEAR_I] ? r[BYEAR_I].trim() : '';
+      if(!byearV){ result._meta.totalByearMissing++; return; }
+      const byear = parseInt(byearV,10);
+      if(isNaN(byear)||byear<1800||byear>2020){ result._meta.totalByearMissing++; return; }
+      result._meta.validByear++;
+
+      const bproV = r[BPRO_I] ? r[BPRO_I].trim() : '';
+      const bproName = bproV ? (BPRO_MAP[bproV]||('代碼'+bproV)) : '缺失';
+
+      CC_IDX.forEach((ci,ciIdx)=>{
+        const col = CC_COLS[ciIdx];
+        if(!r[ci] || !r[ci].trim()) return;
+        const year = ERA_YEAR[col];
+        const age = year - byear;
+        if(age<10 || age>80) return;
+        result[col].ages.push(age);
+        if(bproName!=='缺失'){
+          if(!result[col].bproCounts[bproName]) result[col].bproCounts[bproName]=0;
+          result[col].bproCounts[bproName]++;
+        }
+      });
+    });
+    return result;
+  }
+
+  // ---------- 建立選擇器 UI ----------
+  function buildSelectorUI(data){
+    CHECKBOX_LIST.innerHTML = '';
+    CC_COLS.forEach(col=>{
+      const pre = isPreReform(col);
+      const label = document.createElement('label');
+      label.className = 'checkbox-item';
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.value = col;
+      cb.checked = true;
+      cb.addEventListener('change', ()=>{
+        selected = Array.from(CHECKBOX_LIST.querySelectorAll('input:checked')).map(i=>i.value);
+        drawAll();
+      });
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(`${data[col].name} (${data[col].year})${pre?'〔改開前〕':'〔改開後〕'}`));
+      CHECKBOX_LIST.appendChild(label);
+    });
+    selected = CC_COLS.slice();
+  }
+
+  // ---------- 預設按鈕 ----------
+  window.applyPreset = function(type){
+    if(!parsed) return;
+    const inputs = CHECKBOX_LIST.querySelectorAll('input');
+    inputs.forEach(cb=>{
+      const col = cb.value;
+      let checked = false;
+      if(type==='all') checked = true;
+      else if(type==='none') checked = false;
+      else if(type==='pre') checked = isPreReform(col);
+      else if(type==='post') checked = !isPreReform(col);
+      cb.checked = checked;
+    });
+    selected = Array.from(inputs).filter(cb=>cb.checked).map(cb=>cb.value);
+    drawAll();
+  };
+
+  // ---------- 繪圖 ----------
+  function drawAll(){
+    if(!parsed || selected.length===0){
+      document.getElementById('boxplot').innerHTML = '';
+      document.getElementById('heatmap').innerHTML = '';
+      document.getElementById('summary').innerHTML = '<p>請至少勾選一個屆次。</p>';
+      return;
+    }
+
+    // 依年份排序選中的屆次
+    const cols = selected.slice().sort((a,b)=>ERA_YEAR[a]-ERA_YEAR[b]);
+
+    // ---- 盒狀圖 ----
+    const boxTraces = cols.map(col=>{
+      const pre = isPreReform(col);
+      return {
+        y: parsed[col].ages,
+        type: 'box',
+        name: `${parsed[col].name} (${parsed[col].year})`,
+        boxpoints: false,
+        marker: { color: pre ? '#1f77b4' : '#d62728' },
+        line: { color: pre ? '#1f77b4' : '#d62728' }
+      };
+    });
+    Plotly.newPlot('boxplot', boxTraces, {
+      title: '年齡分佈（藍色＝改革開放前，紅色＝改革開放後）',
+      xaxis: { title: '中央委員會屆次', tickangle: -45 },
+      yaxis: { title: '年齡 (歲)', range: [0,80] },
+      boxmode: 'group',
+      showlegend: false,
+      margin: { t:60, b:140 }
+    }, {responsive:true});
+
+    // ---- 熱力圖 ----
+    const yLabels = cols.map(col=>`${parsed[col].name} (${parsed[col].year})`);
+    const z = cols.map(col=> ALL_PROVINCES.map(p=> parsed[col].bproCounts[p]||0));
+
+    Plotly.newPlot('heatmap', [{
+      z: z,
+      x: ALL_PROVINCES,
+      y: yLabels,
+      type: 'heatmap',
+      colorscale: 'YlOrRd',
+      colorbar: { title: '人數' },
+      hovertemplate: '屆次: %{y}<br>省份: %{x}<br>人數: %{z}<extra></extra>'
+    }], {
+      title: '出生地熱力圖（點擊某一列可查看中國地圖）',
+      xaxis: { title: '出生省份', tickangle: -45 },
+      yaxis: { title: '屆次年份' },
+      margin: { t:60, b:220 }
+    }, {responsive:true});
+
+    // 熱力圖點擊事件：顯示中國地圖
+    const hdiv = document.getElementById('heatmap');
+    hdiv.on('plotly_click', function(ev){
+      if(!ev || !ev.points || ev.points.length===0) return;
+      const label = ev.points[0].y; // 例如 "第5屆 (1927)"
+      const col = cols.find(c=>`${parsed[c].name} (${parsed[c].year})`===label);
+      if(col){
+        MAP_SECTION.style.display = 'block';
+        document.getElementById('map-title').textContent = `中國出生地地圖：${label}`;
+        drawChinaMap(parsed[col]);
+      }
+    });
+
+    // ---- 統計表格 ----
+    let html = '<table><thead><tr><th>屆次</th><th>年份</th><th>時期</th><th>人數</th><th>最小</th><th>Q1</th><th>中位數</th><th>Q3</th><th>最大</th></tr></thead><tbody>';
+    cols.forEach(col=>{
+      const ages = parsed[col].ages;
+      const period = isPreReform(col)?'改革開放前':'改革開放後';
+      if(ages.length===0){
+        html+=`<tr><td>${parsed[col].name}</td><td>${parsed[col].year}</td><td>${period}</td><td>0</td><td colspan="5">-</td></tr>`;
+        return;
+      }
+      const s = ages.slice().sort((a,b)=>a-b);
+      html+=`<tr>
+        <td>${parsed[col].name}</td>
+        <td>${parsed[col].year}</td>
+        <td>${period}</td>
+        <td>${ages.length}</td>
+        <td>${s[0]}</td>
+        <td>${percentile(ages,0.25).toFixed(1)}</td>
+        <td>${percentile(ages,0.5).toFixed(1)}</td>
+        <td>${percentile(ages,0.75).toFixed(1)}</td>
+        <td>${s[s.length-1]}</td>
+      </tr>`;
+    });
+    html+='</tbody></table>';
+    html+=`<p class="note">有效 byear 筆數：${parsed._meta.validByear}，缺失/無效：${parsed._meta.totalByearMissing}</p>`;
+    document.getElementById('summary').innerHTML = html;
+  }
+
+  // ---------- 中國地圖 ----------
+  function drawChinaMap(era){
+    const counts = era.bproCounts;
+    const mapData = [];
+    Object.entries(counts).forEach(([prov,cnt])=>{
+      if(prov==='缺失') return;
+      const simple = PRO_SIMPLE[prov] || prov;
+      mapData.push({ name: simple, value: cnt });
+    });
+    const maxVal = mapData.length ? Math.max(...mapData.map(d=>d.value)) : 1;
+
+    const option = {
+      tooltip: { trigger: 'item', formatter: '{b}: {c} 人' },
+      geo: { map: 'china', roam: false, label: { show: false }, emphasis: { label: { show: true } } },
+      series: [{
+        name: '出生人數',
+        type: 'map',
+        map: 'china',
+        data: mapData,
+        label: { show: true },
+        itemStyle: { areaColor: '#eee', borderColor: '#999' },
+        emphasis: { itemStyle: { areaColor: '#e15759', borderColor: '#333' } }
+      }],
+      visualMap: {
+        min: 0, max: maxVal,
+        type: 'continuous',
+        orient: 'vertical',
+        left: 'left', top: 'center',
+        text: ['高','低'],
+        inRange: { color: ['#f7fbff','#08306b'] }
+      }
+    };
+    const chart = echarts.init(document.getElementById('china-map'));
+    chart.setOption(option);
+    window.addEventListener('resize', ()=>chart.resize());
+  }
+})();
+</script>
+</body>
+</html>

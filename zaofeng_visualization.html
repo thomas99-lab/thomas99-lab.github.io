@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<title>西安事變前後中共中央委員：年齡盒狀圖與出生地熱力圖</title>
+<script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+<style>
+  body { font-family: "Microsoft JhengHei", "PingFang TC", sans-serif; margin: 20px; background: #f9f9f9; }
+  h2 { color: #333; }
+  .container { max-width: 1200px; margin: 0 auto; }
+  .upload-box { border: 2px dashed #aaa; padding: 20px; text-align: center; margin-bottom: 30px; background: #fff; border-radius: 8px; }
+  input[type="file"] { margin-top: 10px; font-size: 16px; }
+  .chart-div { margin-bottom: 40px; background: #fff; padding: 20px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); }
+  #msg { color: #d00; margin-top: 10px; font-weight: bold; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; font-size: 14px; }
+  th, td { border: 1px solid #ddd; padding: 6px; text-align: center; }
+  th { background: #f0f0f0; }
+  .note { font-size: 13px; color: #666; margin-top: 10px; line-height: 1.6; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h2>西安事變前後中共中央政治機關委員：年齡盒狀圖與出生地熱力圖</h2>
+
+  <div class="upload-box">
+    <h3>1. 上傳資料檔案</h3>
+    <p>請選擇 <code>Shih_biographical_data21_6.tab</code>（或其他相同格式的 tab 分隔檔案）：</p>
+    <input type="file" id="fileInput" accept=".tab,.csv,.txt">
+    <div id="msg"></div>
+  </div>
+
+  <div class="chart-div">
+    <h3>2. 各屆委員年齡盒狀圖（西安事變前後對比）</h3>
+    <div id="boxplot"></div>
+  </div>
+
+  <div class="chart-div">
+    <h3>3. 委員出生地熱力圖（省級 × 西安事變前/後）</h3>
+    <div id="heatmap"></div>
+  </div>
+
+  <div class="chart-div">
+    <h3>4. 各屆統計摘要</h3>
+    <div id="summary"></div>
+  </div>
+
+  <div class="note">
+    <p><b>說明與限制：</b></p>
+    <ul>
+      <li>西安事變發生於 1936年12月；「西安事變前」為第1屆～第6屆中央委員會（約1922～1928年），「西安事變後」為第7屆～第19屆（約1945～2017年）。</li>
+      <li>各屆年份並非來自資料集欄位，而是參考中共中央委員會歷史召開年份（黨史文獻常識）。</li>
+      <li>年齡 = 屆次年份 − 出生年份(byear)；已排除年齡＜10歲或＞80歲的異常值，以及 byear 缺失者。</li>
+      <li>資料集中的 cc1～cc19 欄位實際值為職位代碼，本程式採「該欄位非空即視為該屆中央委員會成員」的假設。</li>
+      <li>出生地使用 bpro 欄位（省級代碼），代碼對照來自「完整代碼對照表.pdf」。</li>
+      <li>全部計算與繪圖皆在您的瀏覽器端完成，上傳的檔案不會傳送到任何伺服器。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+(function(){
+  const FILE_INPUT = document.getElementById('fileInput');
+  const MSG = document.getElementById('msg');
+
+  const ERA_YEAR = {
+    'cc1': 1922, 'cc2': 1922, 'cc3': 1923, 'cc4': 1925, 'cc5': 1927, 'cc6': 1928,
+    'cc7': 1945, 'cc8': 1956, 'cc9': 1969, 'cc10': 1973, 'cc11': 1977,
+    'cc12': 1982, 'cc13': 1987, 'cc14': 1992, 'cc15': 1997, 'cc16': 2002,
+    'cc17': 2007, 'cc18': 2012, 'cc19': 2017
+  };
+  const ERA_NAME = {
+    'cc1':'第1屆','cc2':'第2屆','cc3':'第3屆','cc4':'第4屆','cc5':'第5屆','cc6':'第6屆',
+    'cc7':'第7屆','cc8':'第8屆','cc9':'第9屆','cc10':'第10屆','cc11':'第11屆',
+    'cc12':'第12屆','cc13':'第13屆','cc14':'第14屆','cc15':'第15屆','cc16':'第16屆',
+    'cc17':'第17屆','cc18':'第18屆','cc19':'第19屆'
+  };
+
+  const CC_COLS = Object.keys(ERA_YEAR).sort((a,b)=>{
+    const na = parseInt(a.replace('cc',''));
+    const nb = parseInt(b.replace('cc',''));
+    return na - nb;
+  });
+
+  const PRE_COLS = CC_COLS.slice(0,6);
+  const POST_COLS = CC_COLS.slice(6);
+
+  const BPRO_MAP = {
+    '1':'北京','2':'天津','3':'河北','4':'山西','5':'內蒙古',
+    '6':'遼寧','7':'吉林','8':'黑龍江','9':'上海','10':'江蘇',
+    '11':'浙江','12':'安徽','13':'福建','14':'江西','15':'山東',
+    '16':'河南','17':'湖北','18':'湖南','19':'廣東','20':'廣西',
+    '21':'海南','22':'重慶','23':'四川','24':'貴州','25':'雲南',
+    '26':'西藏','27':'陝西','28':'甘肅','29':'青海','30':'寧夏',
+    '31':'新疆','32':'台灣','33':'香港/澳門'
+  };
+
+  const PROVINCES = Object.values(BPRO_MAP);
+
+  FILE_INPUT.addEventListener('change', function(e){
+    const file = e.target.files[0];
+    if(!file) return;
+    MSG.textContent = '讀取中，請稍候…';
+    MSG.style.color = '#333';
+
+    const reader = new FileReader();
+    reader.onload = function(ev){
+      const text = ev.target.result;
+      try {
+        const result = parseAndAnalyze(text);
+        render(result);
+        MSG.textContent = '✅ 資料讀取與繪圖完成（共 ' + result.totalRows + ' 筆紀錄）。';
+        MSG.style.color = '#28a745';
+      } catch(err){
+        MSG.textContent = '❌ 發生錯誤：' + err.message;
+        MSG.style.color = '#d00';
+        console.error(err);
+      }
+    };
+    reader.onerror = function(){
+      MSG.textContent = '❌ 無法讀取檔案。';
+      MSG.style.color = '#d00';
+    };
+    reader.readAsText(file, 'UTF-8');
+  });
+
+  function parseAndAnalyze(text){
+    const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
+    if(lines.length < 2) throw new Error('檔案內容過少，請確認是否為正確的 tab 分隔資料檔。');
+
+    const header = lines[0].split('\t');
+    const rows = lines.slice(1).map(l => l.split('\t'));
+
+    const IDX = {};
+    header.forEach((h,i)=> IDX[h.trim()] = i);
+
+    const need = ['byear','bpro'].concat(CC_COLS);
+    const missing = need.filter(k => !(k in IDX));
+    if(missing.length > 0) throw new Error('檔案缺少必要欄位：' + missing.join(', ') + '。目前欄位：' + header.join(', '));
+
+    const BYEAR_I = IDX['byear'];
+    const BPRO_I = IDX['bpro'];
+    const CC_IDX = CC_COLS.map(c => IDX[c]);
+
+    const data = {
+      pre: { ages: {}, bpro: {} },
+      post: { ages: {}, bpro: {} }
+    };
+
+    CC_COLS.forEach(c => {
+      data.pre.ages[c] = [];
+      data.post.ages[c] = [];
+    });
+
+    let validByear = 0;
+    let totalByearMissing = 0;
+
+    rows.forEach(r => {
+      const byearV = r[BYEAR_I] ? r[BYEAR_I].trim() : '';
+      if(!byearV){ totalByearMissing++; return; }
+      const byear = parseInt(byearV, 10);
+      if(isNaN(byear) || byear < 1800 || byear > 2020){ totalByearMissing++; return; }
+      validByear++;
+
+      const bproV = r[BPRO_I] ? r[BPRO_I].trim() : '';
+      const bproName = bproV ? (BPRO_MAP[bproV] || ('代碼'+bproV)) : '缺失';
+
+      CC_IDX.forEach((ci, ciIdx) => {
+        const col = CC_COLS[ciIdx];
+        const cell = r[ci] ? r[ci].trim() : '';
+        if(cell === '') return;
+        const year = ERA_YEAR[col];
+        const age = year - byear;
+        if(age < 10 || age > 80) return;
+        const group = PRE_COLS.includes(col) ? 'pre' : 'post';
+        data[group].ages[col].push(age);
+        if(bproName !== '缺失'){
+          if(!data[group].bpro[bproName]) data[group].bpro[bproName] = 0;
+          data[group].bpro[bproName]++;
+        }
+      });
+    });
+
+    const heatmapZ = [[], []];
+    PROVINCES.forEach(prov => {
+      heatmapZ[0].push(data.pre.bpro[prov] || 0);
+      heatmapZ[1].push(data.post.bpro[prov] || 0);
+    });
+
+    return {
+      totalRows: rows.length,
+      validByear: validByear,
+      totalByearMissing: totalByearMissing,
+      data: data,
+      heatmapZ: heatmapZ,
+      provinces: PROVINCES
+    };
+  }
+
+  function render(result){
+    const { data, heatmapZ, provinces, validByear, totalByearMissing } = result;
+
+    const boxTraces = [];
+    CC_COLS.forEach(col => {
+      const group = PRE_COLS.includes(col) ? 'pre' : 'post';
+      const ages = data[group].ages[col];
+      const label = ERA_NAME[col] + ' (' + ERA_YEAR[col] + ')';
+      boxTraces.push({
+        y: ages,
+        type: 'box',
+        name: label,
+        boxpoints: false,
+        marker: { color: group === 'pre' ? '#1f77b4' : '#d62728' },
+        line: { color: group === 'pre' ? '#1f77b4' : '#d62728' }
+      });
+    });
+
+    Plotly.newPlot('boxplot', boxTraces, {
+      title: '各屆中央委員會委員年齡分佈（藍色＝西安事變前，紅色＝西安事變後）',
+      xaxis: { title: '中央委員會屆次', tickangle: -45 },
+      yaxis: { title: '年齡 (歲)', range: [0, 80] },
+      boxmode: 'group',
+      showlegend: false,
+      margin: { t: 60, b: 120 }
+    }, {responsive: true});
+
+    Plotly.newPlot('heatmap', [{
+      z: heatmapZ,
+      x: provinces,
+      y: ['西安事變前 (第1-6屆)', '西安事變後 (第7-19屆)'],
+      type: 'heatmap',
+      colorscale: 'YlOrRd',
+      colorbar: { title: '人數' },
+      hovertemplate: '省份: %{x}<br>時期: %{y}<br>人數: %{z}<extra></extra>'
+    }], {
+      title: '各屆委員出生地（省級）熱力圖',
+      xaxis: { title: '出生省份', tickangle: -45 },
+      yaxis: { title: '時期' },
+      margin: { t: 60, b: 200 }
+    }, {responsive: true});
+
+    const percentile = (arr,p)=>{
+      if(arr.length===0) return null;
+      const s = arr.slice().sort((a,b)=>a-b);
+      const n = s.length;
+      const k = p*(n-1);
+      const f = Math.floor(k);
+      const c = Math.min(f+1, n-1);
+      const d = k - f;
+      return s[f] + d*(s[c]-s[f]);
+    };
+
+    let html = '<table><thead><tr><th>屆次</th><th>年份</th><th>時期</th><th>人數</th><th>最小</th><th>Q1</th><th>中位數</th><th>Q3</th><th>最大</th></tr></thead><tbody>';
+    CC_COLS.forEach(col => {
+      const group = PRE_COLS.includes(col) ? 'pre' : 'post';
+      const ages = data[group].ages[col];
+      const period = group === 'pre' ? '西安事變前' : '西安事變後';
+      if(ages.length === 0){
+        html += `<tr><td>${ERA_NAME[col]}</td><td>${ERA_YEAR[col]}</td><td>${period}</td><td>0</td><td colspan="5">-</td></tr>`;
+        return;
+      }
+      const s = ages.slice().sort((a,b)=>a-b);
+      html += `<tr>
+        <td>${ERA_NAME[col]}</td>
+        <td>${ERA_YEAR[col]}</td>
+        <td>${period}</td>
+        <td>${ages.length}</td>
+        <td>${s[0]}</td>
+        <td>${percentile(ages,0.25).toFixed(1)}</td>
+        <td>${percentile(ages,0.5).toFixed(1)}</td>
+        <td>${percentile(ages,0.75).toFixed(1)}</td>
+        <td>${s[s.length-1]}</td>
+      </tr>`;
+    });
+    html += '</tbody></table>';
+    html += `<p class="note">有效出生年份筆數：${validByear}，缺失/無效 byear 筆數：${totalByearMissing}</p>`;
+    document.getElementById('summary').innerHTML = html;
+  }
+})();
+</script>
+</body>
+</html>
